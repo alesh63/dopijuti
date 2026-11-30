@@ -1,0 +1,3 @@
+# The SQLite database lives here, keep it out of git
+*
+!.gitignore

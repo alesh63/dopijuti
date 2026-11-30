@@ -1,0 +1,26 @@
+services:
+  dopijuti:
+    # Always the newest 8.5.x; "docker compose pull" fetches security updates
+    image: php:8.5-apache
+    container_name: dopijuti
+    restart: unless-stopped
+    ports:
+      - "8568:80"   # Direct access over Tailscale/LAN for testing
+    # Real group by default; run with ENV_FILE=.env.test for the test group
+    env_file: ${ENV_FILE:-.env}
+    volumes:
+      # Only app/html is served; app/src, app/bin and app/data stay outside the web root
+      - ./app:/var/www:ro
+      - ./app/data:/var/www/data   # SQLite database, the only writable folder
+      - ./php.ini:/usr/local/etc/php/conf.d/dopijuti.ini:ro
+      - ./apache.conf:/etc/apache2/conf-enabled/dopijuti.conf:ro
+    networks:
+      - umbrel
+
+# Umbrel's shared network, so the Cloudflare tunnel (cloudflared app) can reach
+# this container as http://dopijuti:80. On a PC without Umbrel, create it once with:
+#   docker network create umbrel_main_network
+networks:
+  umbrel:
+    name: umbrel_main_network
+    external: true

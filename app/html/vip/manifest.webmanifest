@@ -1,0 +1,15 @@
+{
+    "name": "Dopiju Ti? VIP",
+    "short_name": "Dopiju VIP",
+    "description": "Jen pro partu: svolej hospodu, sleduj statistiky.",
+    "lang": "cs",
+    "start_url": "/vip/",
+    "scope": "/vip/",
+    "display": "standalone",
+    "background_color": "#121212",
+    "theme_color": "#121212",
+    "icons": [
+        { "src": "/vip/icon-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "/vip/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    ]
+}
