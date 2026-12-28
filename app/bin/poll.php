@@ -15,7 +15,7 @@ while (true) {
         'offset'          => $offset,
         'timeout'         => 30,
         'allowed_updates' => json_encode(['message', 'callback_query', 'poll_answer']),
-    ]);
+    ], 60);
     if ($updates === null) {
         sleep(5);
         continue;

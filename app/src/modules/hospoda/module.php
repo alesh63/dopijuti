@@ -333,7 +333,7 @@ function hospoda_command($message, $args) {
     }
     remember_user($message['from']);
     // Linked only when the text is exactly a pub's name; never creates a pub
-    $place = hospoda_resolve_place(mb_substr($args, 0, HOSPODA_MAX_PLACE), false);
+    $place = hospoda_resolve_place(text_cut($args, HOSPODA_MAX_PLACE), false);
     hospoda_create($message['from']['id'], $place['place'], ['pub_id' => $place['pub_id']]);
 }
 
@@ -411,14 +411,14 @@ function hospoda_submit($user) {
         // Voting: pubs picked from the list plus typed ones, 2 to 10 different
         foreach ($list('pub_ids') as $id) {
             if ($picked = $pub_of($id)) {
-                $options[mb_strtolower($picked['name'])] ??= ['place' => $picked['name'], 'pub_id' => (int)$picked['id'], 'create' => false];
+                $options[text_lower($picked['name'])] ??= ['place' => $picked['name'], 'pub_id' => (int)$picked['id'], 'create' => false];
             }
         }
         foreach ($list('options') as $option) {
-            $option = mb_substr(trim($option), 0, HOSPODA_MAX_PLACE);
+            $option = text_cut(trim($option), HOSPODA_MAX_PLACE);
             if ($option !== '') {
                 $resolved = hospoda_resolve_place($option, $save);
-                $options[mb_strtolower($resolved['place'])] ??= $resolved; // The same pub twice counts once
+                $options[text_lower($resolved['place'])] ??= $resolved; // The same pub twice counts once
             }
         }
         $options = array_values($options);
@@ -434,7 +434,7 @@ function hospoda_submit($user) {
         $place = $pub['name'];
         $pub_id = (int)$pub['id'];
     } else {
-        $typed = mb_substr($field('place'), 0, HOSPODA_MAX_PLACE);
+        $typed = text_cut($field('place'), HOSPODA_MAX_PLACE);
         if ($typed === '') {
             $fail('Napiš, kam se jde.');
         }
@@ -481,7 +481,7 @@ function hospoda_submit($user) {
     $sent = hospoda_create($user['id'], $place, [
         'pub_id'    => $pub_id,
         'starts_at' => $starts->getTimestamp(),
-        'note'      => $field('note') === '' ? null : mb_substr($field('note'), 0, HOSPODA_MAX_NOTE),
+        'note'      => $field('note') === '' ? null : text_cut($field('note'), HOSPODA_MAX_NOTE),
         'lat'       => $lat,
         'lng'       => $lng,
         'options'   => $options,
@@ -568,7 +568,7 @@ function hospoda_page($user, $subpath) {
         <button id="btn">🍺 SVOLAT PARTU</button>
         <div id="status"></div>
 
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
         const $ = (id) => document.getElementById(id);
         const btn = $('btn');
         const status = $('status');
@@ -755,7 +755,7 @@ function hospoda_home($user) {
         <?php endforeach; ?>
 
         <?php if ($own): ?>
-        <script>
+        <script nonce="<?= csp_nonce() ?>">
             document.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', () => {
                 if (!confirm("Opravdu zrušit tuhle akci? Parta dostane v Telegramu zprávu.")) return;
                 b.disabled = true;
@@ -840,7 +840,7 @@ function hospoda_profile($user_id) {
               AND e.place != '' AND e.cancelled_at IS NULL
     ", [$user_id, $user_id])->fetchAll(PDO::FETCH_COLUMN);
     foreach ($rows as $place) {
-        $key = mb_strtolower(trim($place));
+        $key = text_lower(trim($place));
         $places[$key] = ['name' => $places[$key]['name'] ?? $place, 'count' => ($places[$key]['count'] ?? 0) + 1];
     }
     usort($places, fn($a, $b) => $b['count'] <=> $a['count']);

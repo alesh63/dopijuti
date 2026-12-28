@@ -76,9 +76,9 @@ function podniky_all() {
 
 // Finds a pub by name, ignoring case and spaces around it
 function podniky_find($name) {
-    $wanted = mb_strtolower(trim($name));
+    $wanted = text_lower(trim($name));
     foreach (db()->query('SELECT * FROM podniky_pubs WHERE deleted_at IS NULL')->fetchAll(PDO::FETCH_ASSOC) as $pub) {
-        if (mb_strtolower(trim($pub['name'])) === $wanted) {
+        if (text_lower(trim($pub['name'])) === $wanted) {
             return $pub;
         }
     }
@@ -91,7 +91,7 @@ function podniky_create($name, $user_id, $fields = []) {
         INSERT INTO podniky_pubs (name, description, url, lat, lng, created_by, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ')->execute([
-        mb_substr(trim($name), 0, PODNIKY_MAX_NAME),
+        text_cut(trim($name), PODNIKY_MAX_NAME),
         $fields['description'] ?? null, $fields['url'] ?? null,
         $fields['lat'] ?? null, $fields['lng'] ?? null,
         $user_id, time(), time(),
@@ -308,7 +308,7 @@ function podniky_detail_page($user, $pub) {
         <a class="btn" href="<?= VIP_BASE ?>/podniky/<?= $pub['id'] ?>/edit">✏️ Upravit podnik</a>
         <a class="btn" href="<?= VIP_BASE ?>/podniky">← Všechny podniky</a>
 
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
         const status = document.getElementById('status');
 
         function paint(row, value) {
@@ -418,7 +418,7 @@ function podniky_form_page($user, $pub) {
         <?php endif; ?>
         <div id="status"></div>
 
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
         const btn = document.getElementById('btn');
         const status = document.getElementById('status');
         const location_ = document.getElementById('location');
@@ -487,9 +487,9 @@ function podniky_save($user, $pub) {
     }
 
     $field = fn($name) => is_string($_POST[$name] ?? null) ? trim($_POST[$name]) : '';
-    $name = mb_substr($field('name'), 0, PODNIKY_MAX_NAME);
-    $description = mb_substr($field('description'), 0, PODNIKY_MAX_DESCRIPTION);
-    $url = mb_substr($field('url'), 0, PODNIKY_MAX_URL);
+    $name = text_cut($field('name'), PODNIKY_MAX_NAME);
+    $description = text_cut($field('description'), PODNIKY_MAX_DESCRIPTION);
+    $url = text_cut($field('url'), PODNIKY_MAX_URL);
     $location = podniky_parse_location($field('location'));
 
     if ($name === '') {

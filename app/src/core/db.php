@@ -17,6 +17,14 @@ const CORE_MIGRATIONS = [
         CREATE TABLE changes (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
         INSERT INTO changes (id, version) VALUES (1, 0);
     ',
+    // When the group membership was last confirmed and when to ask Telegram again (auth.php),
+    // and login links that were already used. Everyone known so far starts as confirmed now.
+    4 => "
+        ALTER TABLE users ADD COLUMN member_ok_at INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN member_check_at INTEGER NOT NULL DEFAULT 0;
+        UPDATE users SET member_ok_at = CAST(strftime('%s', 'now') AS INTEGER);
+        CREATE TABLE used_logins (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+    ",
 ];
 
 function db() {

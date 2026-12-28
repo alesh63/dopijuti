@@ -1,4 +1,7 @@
 <?php
+require __DIR__ . '/../src/core/text.php';
+require __DIR__ . '/../src/core/security.php';
+
 // ==========================================
 // CONFIGURATION
 // ==========================================
@@ -9,7 +12,8 @@ $max_text_length   = 100;  // Max characters for drink / venue
 $max_name_length   = 50;   // Max characters for the sender's name
 $max_photo_bytes   = 10 * 1024 * 1024; // Telegram's own limit for sendPhoto
 $per_client_wait   = 60;   // Seconds one client must wait between alerts
-$global_max_alerts = 10;   // Max alerts from everyone together...
+$per_client_max    = 4;    // Max alerts from one client within $global_window, so nobody can use up the global limit alone
+$global_max_alerts = 15;   // Max alerts from everyone together...
 $global_window     = 600;  // ...within this many seconds
 // ==========================================
 
@@ -22,13 +26,23 @@ function client_ip() {
         return $_SERVER['HTTP_CF_CONNECTING_IP'];
     }
     if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        return trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+        // The last one was added by our own proxy, the ones before may be made up
+        $ips = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
+        return trim(end($ips));
     }
     return $_SERVER['REMOTE_ADDR'] ?? 'unknown';
 }
 
+// One person with IPv6 has a whole /64 network of addresses, so count it as one client.
+// Hashed, because the limit file has no need for real addresses.
+function client_key() {
+    $ip = client_ip();
+    $packed = @inet_pton($ip);
+    return hash('sha256', $packed !== false && strlen($packed) === 16 ? substr($packed, 0, 8) : $ip);
+}
+
 // Returns null if the alert may be sent (and records it), otherwise an error message.
-function check_rate_limit($ip, $per_client_wait, $global_max_alerts, $global_window) {
+function check_rate_limit($client, $per_client_wait, $per_client_max, $global_max_alerts, $global_window) {
     $file = sys_get_temp_dir() . '/dopijuti_ratelimit.json';
     $fp = fopen($file, 'c+');
     if (!$fp) {
@@ -38,23 +52,26 @@ function check_rate_limit($ip, $per_client_wait, $global_max_alerts, $global_win
 
     $state = json_decode(stream_get_contents($fp), true) ?: [];
     $now = time();
-    $clients = array_filter($state['clients'] ?? [], fn($t) => $t > $now - $per_client_wait);
-    $recent  = array_filter($state['recent'] ?? [], fn($t) => $t > $now - $global_window);
+    // Every alert of the last while: [time, client]
+    $alerts = array_values(array_filter($state['alerts'] ?? [], fn($a) => $a[0] > $now - $global_window));
+    $mine = array_column(array_filter($alerts, fn($a) => $a[1] === $client), 0);
 
     $error = null;
-    if (isset($clients[$ip])) {
-        $wait = $clients[$ip] + $per_client_wait - $now;
+    $wait = $mine ? max($mine) + $per_client_wait - $now : 0;
+    if (count($mine) >= $per_client_max) {
+        $wait = max($wait, min($mine) + $global_window - $now);
+    }
+    if ($wait > 0) {
         $error = "Zpomal! Další poplach můžeš poslat za $wait s.";
-    } elseif (count($recent) >= $global_max_alerts) {
+    } elseif (count($alerts) >= $global_max_alerts) {
         $error = "Moc poplachů najednou, zkus to za pár minut.";
     } else {
-        $clients[$ip] = $now;
-        $recent[] = $now;
+        $alerts[] = [$now, $client];
     }
 
     ftruncate($fp, 0);
     rewind($fp);
-    fwrite($fp, json_encode(['clients' => $clients, 'recent' => array_values($recent)]));
+    fwrite($fp, json_encode(['alerts' => $alerts]));
     flock($fp, LOCK_UN);
     fclose($fp);
     return $error;
@@ -84,6 +101,13 @@ function telegram_request($bot_token, $method, $fields) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json');
 
+    // Only our own page may send alerts
+    if (!is_same_origin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Požadavek nepřišel z téhle stránky, obnov ji.']);
+        exit;
+    }
+
     // Form fields arrive as multipart/form-data so a photo can be attached.
     // PHP drops the whole body if it exceeds post_max_size, so an empty
     // $_POST with a body means the upload was too big.
@@ -94,14 +118,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $input = $_POST;
 
+    // People never see this field, bots fill in everything. Tell them it worked.
+    if (($input['website'] ?? '') !== '') {
+        echo json_encode(['success' => true]);
+        exit;
+    }
+
     $location = is_string($input['location'] ?? null) ? trim($input['location']) : '';
     $name     = is_string($input['name'] ?? null)     ? trim($input['name'])     : '';
     $drink    = is_string($input['drink'] ?? null)    ? trim($input['drink'])    : '';
     $manual   = is_string($input['manual'] ?? null)   ? trim($input['manual'])   : '';
 
-    $name   = mb_substr($name, 0, $max_name_length);
-    $drink  = mb_substr($drink, 0, $max_text_length);
-    $manual = mb_substr($manual, 0, $max_text_length);
+    $name   = text_cut($name, $max_name_length);
+    $drink  = text_cut($drink, $max_text_length);
+    $manual = text_cut($manual, $max_text_length);
 
     // Photo is optional, but if one was sent it must be a real JPEG/PNG/WebP image
     $photo = null;
@@ -136,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $limit_error = check_rate_limit(client_ip(), $per_client_wait, $global_max_alerts, $global_window);
+    $limit_error = check_rate_limit(client_key(), $per_client_wait, $per_client_max, $global_max_alerts, $global_window);
     if ($limit_error) {
         http_response_code(429);
         echo json_encode(['success' => false, 'message' => $limit_error]);
@@ -188,8 +218,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     exit; // Stop running the script here
 }
-?>
 
+send_csp();
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -318,6 +349,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <input type="text" id="drink" maxlength="100" placeholder="Co? (typ drinku)">
         <input type="text" id="manual" maxlength="100" placeholder="Kde? (jméno podniku)">
 
+        <!-- Trap for bots, see the PHP part -->
+        <div style="position: absolute; left: -9999px;" aria-hidden="true">
+            <input type="text" id="website" tabindex="-1" autocomplete="off">
+        </div>
+
         <!-- capture opens the camera directly; without it the phone offers its gallery -->
         <div class="photo-buttons">
             <label>📷 Vyfotit<input type="file" id="photo-camera" accept="image/*" capture="environment"></label>
@@ -335,7 +371,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		
     </div>
 
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
         const btn = document.getElementById('btn');
         const status = document.getElementById('status');
         const nameInput = document.getElementById('name');
@@ -429,6 +465,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             form.append('name', nameInput.value);
             form.append('drink', drink);
             form.append('manual', manual);
+            form.append('website', document.getElementById('website').value);
             if (photo) form.append('photo', photo, 'drink.jpg');
 
             // Post to self (index.php) - relative path solves Proxy issues!

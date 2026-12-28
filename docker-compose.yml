@@ -1,7 +1,7 @@
 services:
   dopijuti:
-    # Always the newest 8.5.x; "docker compose pull" fetches security updates
-    image: php:8.5-apache
+    # Always the newest 8.6.x; "docker compose pull" fetches security updates
+    image: php:8.6-apache
     container_name: dopijuti
     restart: unless-stopped
     ports:
@@ -13,7 +13,17 @@ services:
       - ./app:/var/www:ro
       - ./app/data:/var/www/data   # SQLite database, the only writable folder
       - ./php.ini:/usr/local/etc/php/conf.d/dopijuti.ini:ro
-      - ./apache.conf:/etc/apache2/conf-enabled/dopijuti.conf:ro
+      - ./apache.conf:/etc/apache2/conf-enabled/zz-dopijuti.conf:ro   # zz: after Debian's own security.conf
+    # Even if someone broke in, they could change nothing but the database
+    read_only: true
+    tmpfs:
+      - /tmp                         # Uploaded photos, limits for alerts
+      - /run/apache2:mode=1777
+      - /run/lock:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL]  # Apache starts as root and serves pages as www-data
     networks:
       - umbrel
 

@@ -5,6 +5,8 @@
 // and the CSS classes .card, .section-title, .muted, .chip.
 
 function page_start($title, $user = null) {
+    send_csp();
+    header('Cache-Control: no-store'); // Private pages don't belong in any cache
     $back = $user && $title !== null; // Subpages get a way back to the menu
     ?>
 <!DOCTYPE html>
@@ -266,7 +268,7 @@ function page_end($user = null, $live = 'auto') {
     </div>
 <?php if ($user): ?>
     <div id="live-bar" hidden>🔄 Něco se změnilo · Obnovit</div>
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
         window.vipLive = (() => {
             const INTERVAL = 15000;
             const mode = <?= json_encode($live) ?>;
@@ -342,7 +344,7 @@ function avatar($user, $class = '') {
         // no-referrer: Telegram doesn't need to know where its pictures are shown
         return '<img class="avatar ' . $class . '" src="' . htmlspecialchars($user['photo_url']) . '" alt="" referrerpolicy="no-referrer">';
     }
-    return '<span class="avatar ' . $class . '">' . htmlspecialchars(mb_strtoupper(mb_substr($user['name'], 0, 1))) . '</span>';
+    return '<span class="avatar ' . $class . '">' . htmlspecialchars(text_upper(text_cut($user['name'], 1))) . '</span>';
 }
 
 // Prints stat items from 'profile' hooks; $class "strip" for the home screen
@@ -392,7 +394,7 @@ function login_page($error) {
             <p class="muted">Přihlas se svým Telegramem. Pustíme tě dál, jestli jsi ve skupině.</p>
             <?php if ($error): ?><p class="error"><?= htmlspecialchars($error) ?></p><?php endif; ?>
             <?php if ($bot): ?>
-            <script async src="https://telegram.org/js/telegram-widget.js?22"
+            <script async nonce="<?= csp_nonce() ?>" src="https://telegram.org/js/telegram-widget.js?22"
                     data-telegram-login="<?= htmlspecialchars($bot['username']) ?>"
                     data-size="large"
                     data-auth-url="<?= htmlspecialchars($login_url) ?>"

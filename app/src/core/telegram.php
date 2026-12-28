@@ -1,12 +1,14 @@
 <?php
 // Calls a Telegram Bot API method and returns its result, or null on failure
-function telegram($method, $fields) {
+// (getUpdates needs a longer $timeout, its long polling waits up to 30 s)
+function telegram($method, $fields, $timeout = 15) {
     $ch = curl_init('https://api.telegram.org/bot' . config('bot_token') . "/$method");
     curl_setopt_array($ch, [
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => $fields,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT        => 60, // getUpdates long polling waits up to 30 s
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT        => $timeout,
     ]);
     $result = curl_exec($ch);
     $curl_error = curl_error($ch); // No curl_close(): deprecated in PHP 8.5, the handle closes itself

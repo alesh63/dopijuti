@@ -5,7 +5,7 @@
 //   /vip/version        change counter for refreshing open pages
 require __DIR__ . '/../../src/core/bootstrap.php';
 
-$path = trim(substr(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), strlen(VIP_BASE)), '/');
+$path = trim(substr((string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), strlen(VIP_BASE)), '/');
 [$page, $subpath] = array_pad(explode('/', $path, 2), 2, '');
 
 // --- TELEGRAM WEBHOOK (registered by bin/set-webhook.php) ---
@@ -36,15 +36,31 @@ if ($page === 'version') {
     exit;
 }
 
+// --- FORMS: only from our own pages, never from another site or subdomain ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !is_same_origin()) {
+    http_response_code(403);
+    header('Content-Type: application/json');
+    echo json_encode(['success' => false, 'message' => 'Požadavek nepřišel z téhle stránky, obnov ji.']);
+    exit;
+}
+
 // --- LOGIN: the Telegram Login Widget comes back here with signed data in the URL ---
 if ($page === 'login') {
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && dev_login_allowed()) {
         // Test login form, only offered when testing locally
-        $name = mb_substr(trim(is_string($_POST['dev_name'] ?? null) ? $_POST['dev_name'] : ''), 0, 50) ?: 'Tester';
+        $name = text_cut(trim(is_string($_POST['dev_name'] ?? null) ? $_POST['dev_name'] : ''), 50) ?: 'Tester';
         $user = ['id' => dev_user_id($name), 'first_name' => $name];
     } else {
         $user = verify_login_widget($_GET);
         $error = !$user ? 'login' : (!is_group_member($user['id']) ? 'member' : null);
+        if (!$error && !use_login_once($_GET['hash'])) {
+            // Going back in the browser repeats the link: fine for whoever is logged in already
+            $error = (current_user()['id'] ?? null) === (int)$user['id'] ? null : 'login';
+            if (!$error) {
+                header('Location: ' . VIP_BASE . '/');
+                exit;
+            }
+        }
         if ($error) {
             header('Location: ' . VIP_BASE . "/?error=$error");
             exit;
@@ -57,23 +73,29 @@ if ($page === 'login') {
 }
 
 if ($page === 'logout') {
-    clear_login_cookie();
+    // A link on another site must not log people out
+    if (in_array($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'none', ['same-origin', 'none'], true)) {
+        clear_login_cookie();
+    }
     header('Location: ' . VIP_BASE . '/');
     exit;
 }
 
 // --- EVERYTHING ELSE NEEDS A LOGGED IN MEMBER ---
 $user = current_user();
-if (!$user) {
+$blocked = $user && $_SERVER['REQUEST_METHOD'] !== 'POST' && !may_view_vip($user);
+if (!$user || $blocked) {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Content-Type: application/json');
         echo json_encode(['success' => false, 'message' => 'Nejsi přihlášený, obnov stránku.']);
         exit;
     }
-    login_page([
+    $error = $blocked ? 'member' : ($_GET['error'] ?? null);
+    login_page(match ($error) {
         'login'  => 'Přihlášení se nepovedlo, zkus to znovu.',
         'member' => 'Tenhle Telegram účet není ve skupině, sem nemůžeš 🙅',
-    ][$_GET['error'] ?? ''] ?? null);
+        default  => null,
+    });
     exit;
 }
 
