@@ -15,6 +15,7 @@ function config($key) {
         // both use the same group, which is handy for a single test group.
         'chat_id'   => getenv('VIP_CHAT_ID') ?: getenv('TELEGRAM_CHAT_ID'),
         'dev_login' => getenv('VIP_DEV_LOGIN') === '1', // Test login for local testing, never in production .env
+        'backup_key' => getenv('BACKUP_KEY') ?: '', // Lets the backup server download the database
         'db_file'   => __DIR__ . '/../../data/dopijuti.sqlite',
     ];
     return $config[$key];

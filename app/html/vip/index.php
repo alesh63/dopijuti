@@ -2,6 +2,7 @@
 // Every request under /vip ends up here (FallbackResource in apache.conf):
 //   /vip/               menu          /vip/login, /vip/logout
 //   /vip/<module>/...   module page   /vip/telegram   webhook for the bot
+//   /vip/backup         database copy for the backup server
 //   /vip/version        change counter for refreshing open pages
 require __DIR__ . '/../../src/core/bootstrap.php';
 
@@ -33,6 +34,19 @@ if ($page === 'version') {
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
     echo json_encode(['version' => data_version()]);
+    exit;
+}
+
+// --- BACKUP: a copy of the database for whoever knows BACKUP_KEY from .env ---
+if ($page === 'backup') {
+    header('Cache-Control: no-store');
+    $key = config('backup_key');
+    // Without a long enough key the backup is turned off
+    if (strlen($key) < 32 || !hash_equals($key, $_SERVER['HTTP_X_BACKUP_KEY'] ?? '')) {
+        http_response_code(404);
+        exit;
+    }
+    send_database_copy();
     exit;
 }
 

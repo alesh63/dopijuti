@@ -72,6 +72,22 @@ function data_version() {
     return (int)db()->query('SELECT version FROM changes')->fetchColumn();
 }
 
+// Sends the whole database as a file. VACUUM INTO makes a consistent copy even
+// while someone is saving.
+function send_database_copy() {
+    $copy = sys_get_temp_dir() . '/backup-' . bin2hex(random_bytes(8)) . '.sqlite';
+    try {
+        db()->exec('VACUUM INTO ' . db()->quote($copy));
+        header('Content-Type: application/vnd.sqlite3');
+        header('Content-Length: ' . filesize($copy));
+        readfile($copy);
+    } finally {
+        if (is_file($copy)) {
+            unlink($copy);
+        }
+    }
+}
+
 // Keeps names fresh, since people rename themselves in Telegram.
 // $from is a Telegram user: from a message, a button click or the login widget.
 // Only the login widget sends a photo, so the others keep the one we have.
