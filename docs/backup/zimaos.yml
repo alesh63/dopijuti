@@ -18,37 +18,12 @@ services:
       RETRY_EVERY: "600"
     volumes:
       - /media/NAS/Backups/Dopijuti:/backup
+    # backup.sh from this folder, in base64: ZimaOS breaks dollar signs in commands.
+    # After changing it: base64 -w0 backup.sh
     command:
       - sh
       - -c
-      - |
-        command -v sqlite3 >/dev/null && command -v curl >/dev/null || apk add --no-cache curl sqlite tzdata || { sleep 30; exit 1; }
-        mkdir -p /backup/daily /backup/weekly /backup/monthly
-        log() { echo "$$(date '+%F %T') $$*"; }
-        prune() { ls -1 "/backup/$$1" | grep '\.sqlite$$' | sort -r | tail -n +$$(($$2 + 1)) | while read -r f; do unlink "/backup/$$1/$$f"; done; }
-        backup() {
-          tmp=/backup/incoming.tmp
-          printf 'header = "X-Backup-Key: %s"\n' "$$BACKUP_KEY" | curl -fsS -K - --max-time 120 -o "$$tmp" "$$BACKUP_URL" || return 1
-          [ "$$(sqlite3 "$$tmp" 'PRAGMA integrity_check' 2>&1)" = ok ] || { log "The copy is damaged"; return 1; }
-          [ "$$(sqlite3 "$$tmp" 'SELECT COUNT(*) FROM users' 2>/dev/null || echo 0)" -gt 0 ] || { log "The copy is empty"; return 1; }
-          cp "$$tmp" "/backup/daily/$$(date +%F).sqlite" && cp "$$tmp" "/backup/weekly/$$(date +%G-W%V).sqlite" \
-            && cp "$$tmp" "/backup/monthly/$$(date +%Y-%m).sqlite" && mv "$$tmp" /backup/latest.sqlite || return 1
-          prune daily "$$KEEP_DAILY"; prune weekly "$$KEEP_WEEKLY"; prune monthly "$$KEEP_MONTHLY"
-        }
-        log "Started, backup every day at $$BACKUP_HOUR:00"
-        while true; do
-          now=$$(date +%-H); today=$$(date +%F); last=$$(cat /backup/last-evening 2>/dev/null)
-          if [ -z "$$last" ] || { [ "$$now" -ge "$$BACKUP_HOUR" ] && [ "$$last" != "$$today" ]; }; then
-            if backup; then
-              if [ "$$now" -ge "$$BACKUP_HOUR" ]; then echo "$$today"; else echo first; fi > /backup/last-evening
-              log "Backup OK, $$(wc -c < /backup/latest.sqlite) bytes"
-            else
-              log "Backup FAILED, trying again in $$RETRY_EVERY s"
-              sleep "$$RETRY_EVERY"
-            fi
-          fi
-          sleep "$$CHECK_EVERY"
-        done
+      - echo Y29tbWFuZCAtdiBzcWxpdGUzID4vZGV2L251bGwgJiYgY29tbWFuZCAtdiBjdXJsID4vZGV2L251bGwgfHwgYXBrIGFkZCAtLW5vLWNhY2hlIGN1cmwgc3FsaXRlIHR6ZGF0YSB8fCB7IHNsZWVwIDMwOyBleGl0IDE7IH0KbWtkaXIgLXAgL2JhY2t1cC9kYWlseSAvYmFja3VwL3dlZWtseSAvYmFja3VwL21vbnRobHkKbG9nKCkgeyBlY2hvICIkKGRhdGUgJyslRiAlVCcpICQqIjsgfQpwcnVuZSgpIHsgbHMgLTEgIi9iYWNrdXAvJDEiIHwgZ3JlcCAnXC5zcWxpdGUkJyB8IHNvcnQgLXIgfCB0YWlsIC1uICskKCgkMiArIDEpKSB8IHdoaWxlIHJlYWQgLXIgZjsgZG8gdW5saW5rICIvYmFja3VwLyQxLyRmIjsgZG9uZTsgfQpiYWNrdXAoKSB7CiAgdG1wPS9iYWNrdXAvaW5jb21pbmcudG1wCiAgcHJpbnRmICdoZWFkZXIgPSAiWC1CYWNrdXAtS2V5OiAlcyJcbicgIiRCQUNLVVBfS0VZIiB8IGN1cmwgLWZzUyAtSyAtIC0tbWF4LXRpbWUgMTIwIC1vICIkdG1wIiAiJEJBQ0tVUF9VUkwiIHx8IHJldHVybiAxCiAgWyAiJChzcWxpdGUzICIkdG1wIiAnUFJBR01BIGludGVncml0eV9jaGVjaycgMj4mMSkiID0gb2sgXSB8fCB7IGxvZyAiVGhlIGNvcHkgaXMgZGFtYWdlZCI7IHJldHVybiAxOyB9CiAgWyAiJChzcWxpdGUzICIkdG1wIiAnU0VMRUNUIENPVU5UKCopIEZST00gdXNlcnMnIDI+L2Rldi9udWxsIHx8IGVjaG8gMCkiIC1ndCAwIF0gfHwgeyBsb2cgIlRoZSBjb3B5IGlzIGVtcHR5IjsgcmV0dXJuIDE7IH0KICBjcCAiJHRtcCIgIi9iYWNrdXAvZGFpbHkvJChkYXRlICslRikuc3FsaXRlIiAmJiBjcCAiJHRtcCIgIi9iYWNrdXAvd2Vla2x5LyQoZGF0ZSArJUctVyVWKS5zcWxpdGUiIFwKICAgICYmIGNwICIkdG1wIiAiL2JhY2t1cC9tb250aGx5LyQoZGF0ZSArJVktJW0pLnNxbGl0ZSIgJiYgbXYgIiR0bXAiIC9iYWNrdXAvbGF0ZXN0LnNxbGl0ZSB8fCByZXR1cm4gMQogIHBydW5lIGRhaWx5ICIkS0VFUF9EQUlMWSI7IHBydW5lIHdlZWtseSAiJEtFRVBfV0VFS0xZIjsgcHJ1bmUgbW9udGhseSAiJEtFRVBfTU9OVEhMWSIKfQpsb2cgIlN0YXJ0ZWQsIGJhY2t1cCBldmVyeSBkYXkgYXQgJEJBQ0tVUF9IT1VSOjAwIgp3aGlsZSB0cnVlOyBkbwogIG5vdz0kKGRhdGUgKyUtSCk7IHRvZGF5PSQoZGF0ZSArJUYpOyBsYXN0PSQoY2F0IC9iYWNrdXAvbGFzdC1ldmVuaW5nIDI+L2Rldi9udWxsKQogIGlmIFsgLXogIiRsYXN0IiBdIHx8IHsgWyAiJG5vdyIgLWdlICIkQkFDS1VQX0hPVVIiIF0gJiYgWyAiJGxhc3QiICE9ICIkdG9kYXkiIF07IH07IHRoZW4KICAgIGlmIGJhY2t1cDsgdGhlbgogICAgICBpZiBbICIkbm93IiAtZ2UgIiRCQUNLVVBfSE9VUiIgXTsgdGhlbiBlY2hvICIkdG9kYXkiOyBlbHNlIGVjaG8gZmlyc3Q7IGZpID4gL2JhY2t1cC9sYXN0LWV2ZW5pbmcKICAgICAgbG9nICJCYWNrdXAgT0ssICQod2MgLWMgPCAvYmFja3VwL2xhdGVzdC5zcWxpdGUpIGJ5dGVzIgogICAgZWxzZQogICAgICBsb2cgIkJhY2t1cCBGQUlMRUQsIHRyeWluZyBhZ2FpbiBpbiAkUkVUUllfRVZFUlkgcyIKICAgICAgc2xlZXAgIiRSRVRSWV9FVkVSWSIKICAgIGZpCiAgZmkKICBzbGVlcCAiJENIRUNLX0VWRVJZIgpkb25lCg== | base64 -d > /tmp/backup.sh && exec sh /tmp/backup.sh
 
 x-casaos:
   main: dopijuti-backup
